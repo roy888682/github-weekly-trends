@@ -1,277 +1,193 @@
-# GitHub 주간 신규 인기 프로그램 TOP 10 메일러
+# GitHub 신규 인기 프로그램 TOP 10 메일러
 
-매주 **수요일 오전 3시(KST)**, 지난 7일 동안 새로 만들어진 GitHub 저장소 중 스타를 가장 많이 받은 프로그램 **10개**를 골라 이메일로 보내는 자동화입니다. GitHub Actions에서 동작하므로 PC나 서버를 켜 둘 필요가 없습니다.
+지난 7일 동안 GitHub에 새로 올라온 프로그램 가운데 별(스타)을 많이 받은 **10개**를 골라 **매일** 이메일로 보내는 자동화입니다. 프로그램마다 초등학생도 이해할 수 있는 설명, 쓰는 모습이 그려지는 예제, 사람들이 좋아하는 이유에 대한 추측을 함께 적습니다. GitHub Actions에서 동작하므로 PC를 켜 둘 필요가 없습니다.
 
 ## 한눈에 보기
 
 | 항목 | 내용 |
 | --- | --- |
-| 실행 시각 | 매주 수요일 03:00 KST — `cron: '0 3 * * 3'` + `timezone: 'Asia/Seoul'` |
-| 집계 대상 | 실행 시점 기준 지난 7일 동안 생성된 공개 저장소, 스타 수 내림차순 |
-| 발송 개수 | 정확히 10개 (10개를 채우지 못하면 메일을 보내지 않고 실행을 실패 처리) |
-| 항목 구성 | 프로그램 이름 · 30~50단어 소개 · 공식 링크(GitHub 저장소 URL, 홈페이지가 있으면 함께 표기) |
-| 발신 주소 | `MAIL_FROM` Secret에 등록한 Gmail 주소 (Gmail SMTP + 앱 비밀번호) |
-| 수신 주소 | `MAIL_TO` Secret에 등록한 주소 (여러 명이면 쉼표로 구분) |
-| 비용 | GitHub Actions 무료 한도 안에서 동작 (1회 1~2분). Claude 요약은 선택 기능 |
+| 보내는 때 | 매일 오전 3시(KST) 이후. GitHub 사정으로 몇 시간 늦을 수 있습니다([실행 시각](#실행-시각)) |
+| 고르는 대상 | 지난 7일 동안 만들어진 공개 저장소, 별 수가 많은 순 |
+| 개수 | 정확히 10개. 한 번 소개한 프로그램은 14일 동안 다시 싣지 않습니다 |
+| 프로그램마다 | 한 줄 소개, 쉬운 설명, 예제(상황 → 쓰는 순서 → 결과), 인기 이유(추측), 공식 링크 |
+| 설명을 쓰는 AI | Google Gemini 무료 등급(`GEMINI_API_KEY`) |
+| 보내는 주소, 받는 주소 | `MAIL_FROM`(Gmail), `MAIL_TO`(여러 명이면 쉼표로 구분) |
+| 비용 | 공개 저장소이면 무료 |
+
+지금까지 보낸 내용은 [reports](reports/) 폴더에서 볼 수 있습니다.
 
 ## 동작 방식
 
 ```mermaid
 flowchart TD
-    A["매주 수요일 03:00 KST<br/>GitHub Actions 스케줄"] --> B["GitHub 검색 API<br/>지난 7일 생성 · 스타 순"]
-    B --> C["선별<br/>포크 · 보관 · 목록 저장소 제외"]
-    C --> D["README 수집<br/>30~50단어 소개문 작성"]
-    D --> E{"검증<br/>정확히 10개 · 소개 · 링크"}
-    E -- 통과 --> F["Gmail SMTP로 발송"]
-    E -- 실패 --> G["발송 중단<br/>실행 실패 알림"]
-    F --> H["reports/ 폴더에 리포트 커밋"]
+    A["매시간 깨어나기<br/>GitHub Actions 예약"] --> B{"오늘 리포트가<br/>이미 있나요?"}
+    B -- 네 --> Z["바로 끝"]
+    B -- 아니요 --> C["오전 3시 전이면<br/>3시까지 기다리기"]
+    C --> D["GitHub 검색<br/>지난 7일 생성, 별 많은 순"]
+    D --> E["거르기<br/>목록, 포크, 이미 소개한 것 제외"]
+    E --> F["AI가 README를 읽고<br/>쉬운 설명 쓰기"]
+    F --> G{"점검<br/>숫자, 말투, 원문과 비교"}
+    G -- 문제 있음 --> F
+    G -- 통과 --> H["10개가 모이면<br/>리포트 저장"]
+    H --> I["Gmail로 발송"]
 ```
 
-1. **수집** — GitHub 검색 API로 `created:<7일 전>..<지금>` 조건의 공개 저장소를 스타 수 순으로 100개씩 가져옵니다.
-2. **선별** — 프로그램이 아닌 저장소(포크, 보관됨, 코드 언어 미검출, `awesome-*` 목록 등)를 거르고 위에서부터 10개를 고릅니다.
-3. **소개문** — 저장소 설명·README 첫 문단·통계로 30~50단어 소개문을 만듭니다. `ANTHROPIC_API_KEY`를 등록하면 Claude가 README를 읽고 한국어로 요약합니다.
-4. **검증** — 정확히 10개인지, 모든 항목에 이름·30~50단어 소개·`https://github.com/…` 링크가 있는지 확인합니다. 하나라도 어긋나면 메일을 보내지 않고 실행을 실패로 끝냅니다. 스케줄 실행이 실패하면 GitHub가 워크플로를 마지막으로 수정한 사용자에게 알림 메일을 보냅니다.
-5. **발송·보관** — HTML과 텍스트(마크다운) 본문을 함께 담아 보내고, `reports/YYYY-MM-DD.md`로 저장소에 커밋합니다. 실행 화면의 Summary와 Artifacts에서도 결과를 볼 수 있습니다.
+1. **모으기:** GitHub 검색 API로 지난 7일 동안 만들어진 공개 저장소를 별 수 순으로 가져옵니다.
+2. **거르기:** 프로그램이 아닌 저장소와 최근 14일 안에 소개한 저장소를 빼고 위에서부터 고릅니다.
+3. **설명 쓰기:** 만든 사람이 쓴 README를 AI가 읽고 쉬운 말로 풀어 씁니다. 다 쓴 글은 정해 둔 규칙과 원문에 맞춰 점검하고, 문제가 있으면 고쳐 쓰게 합니다.
+4. **저장하고 보내기:** 정확히 10개가 모이면 `reports/날짜.md`로 저장한 뒤 메일을 보냅니다.
 
 ## 저장소 구조
 
 ```text
 github-weekly-trends/
-├── .github/
-│   └── workflows/
-│       └── weekly-trends.yml   # 스케줄(매주 수요일 03:00 KST)과 실행 단계
+├── .github/workflows/weekly-trends.yml   # 언제, 어떤 순서로 실행할지
 ├── scripts/
-│   └── weekly_trends.py        # 수집 → 선별 → 소개문 → 검증 → 발송
-├── tests/
-│   └── test_weekly_trends.py   # 단위 테스트 49개 (네트워크 불필요)
-├── docs/
-│   └── sample/                 # 실제 데이터로 만든 메일 미리보기
-├── reports/                    # 매주 자동 커밋되는 리포트 (첫 실행 때 생성)
-├── .env.example                # 로컬 실행용 설정 예시
-├── .gitignore
-└── requirements.txt            # anthropic (Claude 요약 선택 기능용)
+│   ├── weekly_trends.py                  # 후보를 모으고 거르기
+│   ├── github_api.py                     # GitHub에서 저장소 정보와 README 가져오기
+│   ├── explain.py                        # AI에게 쉬운 설명을 받아 점검하기
+│   ├── digest.py                         # 10개를 고르고 메일을 만들어 보내기
+│   ├── common.py                         # 여러 파일이 함께 쓰는 작은 도구
+│   └── gate.py                           # 지금 보낼 차례인지 판단
+├── prompts/                              # AI에게 주는 부탁글. 말투와 분량은 여기서 고칩니다
+├── tests/                                # 단위 테스트 (인터넷 없이 실행)
+├── data/
+│   ├── introduced.json                   # 언제 무엇을 소개했는지 (자동 저장)
+│   ├── explanations.json                 # 오늘 쓴 설명 (자동 저장)
+│   └── run-now.txt                       # 고쳐서 올리면 바로 실행
+├── reports/                              # 매일 저장되는 리포트
+├── .env.example                          # 내 PC에서 실행할 때 쓰는 설정 예시
+└── requirements.txt                      # Claude API를 쓸 때만 필요한 패키지
 ```
+
+파일 이름의 `weekly`는 일주일에 한 번 보내던 때의 이름입니다. 지금은 매일 보냅니다. `scripts/weekly_trends.py`와 `tests/test_weekly_trends.py`를 뺀 나머지 `scripts`, `prompts`, `tests` 파일은 [github-weekly-ai-agents](https://github.com/roy888682/github-weekly-ai-agents)와 똑같으니, 한쪽을 고치면 다른 쪽에도 복사하세요.
 
 ## 설정 가이드
 
 ### 1단계. Gmail 앱 비밀번호 만들기
 
-Gmail은 일반 비밀번호로 SMTP 로그인을 허용하지 않으므로 발신 계정의 **앱 비밀번호**가 필요합니다.
+Gmail은 일반 비밀번호로 프로그램이 로그인하는 것을 막기 때문에 **앱 비밀번호**가 필요합니다.
 
-1. 메일을 보낼 Gmail 계정으로 로그인한 뒤 [Google 계정 보안 설정](https://myaccount.google.com/security)에서 **2단계 인증**을 켭니다.
-2. [앱 비밀번호](https://myaccount.google.com/apppasswords) 페이지에서 앱 이름(예: `github-weekly-trends`)을 입력하고 **만들기**를 누릅니다.
-3. 표시된 16자리 비밀번호를 복사해 둡니다. 창을 닫으면 다시 볼 수 없습니다.
+1. 메일을 보낼 Gmail 계정으로 로그인하고 [Google 계정 보안 설정](https://myaccount.google.com/security)에서 **2단계 인증**을 켭니다.
+2. [앱 비밀번호](https://myaccount.google.com/apppasswords) 화면에서 앱 이름(예: `github-mail`)을 적고 **만들기**를 누릅니다.
+3. 화면에 나온 16자리 비밀번호를 복사합니다. 창을 닫으면 다시 볼 수 없습니다.
 
-> 앱 비밀번호는 이 메일러 전용으로만 쓰세요. 노출되었다면 같은 페이지에서 삭제하고 새로 만들면 됩니다.
+### 2단계. Gemini 열쇠 만들기 (무료)
 
-### 2단계. GitHub 저장소 만들기
+쉬운 설명은 Google의 AI인 Gemini가 씁니다.
 
-1. [새 저장소 만들기](https://github.com/new) 화면에서 저장소 이름을 `github-weekly-trends`로 입력합니다.
-2. 공개 범위를 고릅니다. 메일 주소와 비밀번호는 어느 쪽이든 Secrets에만 저장되어 저장소에 드러나지 않습니다.
-   - **Public**: Actions 실행 시간이 무료이고, 매주 쌓이는 `reports/` 리포트를 누구나 볼 수 있습니다. 공개 저장소는 60일 동안 활동이 없으면 스케줄이 멈출 수 있는데, 이 워크플로는 매주 리포트를 커밋해 활동을 이어 갑니다.
-   - **Private**: 리포트를 비공개로 둡니다. 주 1회 1~2분 실행이라 무료 플랜 한도(월 2,000분)로 충분합니다.
-3. README·.gitignore 추가 옵션은 체크하지 않고 **Create repository**를 누릅니다.
+1. [Google AI Studio의 API 키 화면](https://aistudio.google.com/apikey)에 Google 계정으로 로그인합니다.
+2. **API 키 만들기**를 누르고, 나온 열쇠를 복사합니다.
 
-### 3단계. 파일 올리기
+결제 수단을 연결하지 않은 무료 등급으로 충분합니다. 무료 등급에서는 보낸 내용이 Google의 서비스 개선에 쓰일 수 있는데, 이 메일러가 보내는 것은 누구나 볼 수 있는 저장소 소개글뿐입니다.
 
-**방법 A — 웹 브라우저 (설치 불필요)**
+### 3단계. 저장소 만들고 파일 올리기
 
-1. 새 저장소 첫 화면에서 **uploading an existing file** 링크를 누릅니다.
-2. 이 폴더(`github-weekly-trends`) 안의 파일과 폴더를 **모두** 끌어다 놓습니다. `.github` 폴더가 빠지면 자동 실행이 되지 않습니다.
-3. **Commit changes**를 누릅니다.
-4. 저장소에 `.github/workflows/weekly-trends.yml`이 보이는지 확인합니다. 없다면 **Add file → Create new file**에서 파일 이름에 `.github/workflows/weekly-trends.yml`을 입력하고 내용을 붙여 넣은 뒤 커밋합니다.
+1. [새 저장소 만들기](https://github.com/new)에서 이름을 적고 **Create repository**를 누릅니다. 메일 주소와 비밀번호는 Secrets에만 들어가므로 Public으로 만들어도 드러나지 않습니다.
+2. **uploading an existing file**을 누르고 이 폴더의 파일을 **모두** 끌어다 놓은 뒤 **Commit changes**를 누릅니다.
+3. 저장소에 `.github/workflows/weekly-trends.yml`이 보이는지 확인합니다. 이 파일이 없으면 자동 실행이 되지 않습니다.
 
-**방법 B — Git 명령어**
+### 4단계. Secrets 등록
 
-```bash
-cd github-weekly-trends
-git init -b main
-git add .
-git commit -m "Add weekly GitHub trends mailer"
-git remote add origin https://github.com/<사용자명>/github-weekly-trends.git
-git push -u origin main
-```
+저장소의 **Settings → Secrets and variables → Actions → New repository secret**에서 하나씩 등록합니다.
 
-Windows에 Git이 없다면 `winget install --id Git.Git -e`로 설치할 수 있습니다.
-
-### 4단계. Actions Secrets 등록
-
-저장소의 **Settings → Secrets and variables → Actions → New repository secret**에서 아래 값을 등록합니다.
-
-| Secret 이름 | 값 | 필수 여부 |
+| 이름 | 값 | 필수 |
 | --- | --- | --- |
-| `MAIL_FROM` | 보내는 Gmail 주소 (1단계에서 앱 비밀번호를 만든 계정) | 필수 |
-| `MAIL_TO` | 받는 사람 이메일 주소. 여러 명이면 `a@example.com,b@example.com`처럼 쉼표로 구분 | 필수 |
-| `GMAIL_APP_PASSWORD` | 1단계에서 만든 16자리 앱 비밀번호 (공백이 섞여 있어도 자동 제거) | 필수 |
-| `ANTHROPIC_API_KEY` | Claude API 키. 등록하면 Claude가 README를 읽고 한국어 소개문을 작성 | 선택 |
+| `MAIL_FROM` | 보내는 Gmail 주소(1단계의 계정) | 예 |
+| `MAIL_TO` | 받는 주소. 여러 명이면 `a@example.com,b@example.com` | 예 |
+| `GMAIL_APP_PASSWORD` | 1단계의 16자리 앱 비밀번호(공백이 있어도 됩니다) | 예 |
+| `GEMINI_API_KEY` | 2단계의 열쇠. 없으면 쉬운 설명 대신 원문 소개가 실립니다 | 예 |
+| `ANTHROPIC_API_KEY` | Claude API 키(유료). 등록하면 Gemini 대신 Claude가 씁니다 | 아니요 |
 
-- `GITHUB_TOKEN`은 Actions가 자동으로 만들어 주므로 따로 등록하지 않습니다.
-- 메일 주소를 Secret으로 두면 실행 로그에서도 자동으로 가려집니다.
+### 5단계. 시험해 보기
 
-### 5단계. 수동 실행으로 테스트
+1. **Actions** 탭에서 **Daily GitHub Trends**를 고르고 **Run workflow**를 누릅니다.
+2. `메일을 보내지 않고 결과만 만들기`를 체크하고 실행하면 메일 없이 `reports/test.md`만 만들어집니다.
+3. 내용이 괜찮으면 체크하지 않고 다시 실행합니다. 메일이 바로 옵니다. 받은편지함에 없으면 스팸함도 확인하세요.
 
-1. 저장소의 **Actions** 탭에서 **Weekly GitHub Trends** 워크플로를 선택하고 **Run workflow**를 누릅니다.
-2. 처음에는 `dry_run`을 체크하고 실행합니다. 메일은 보내지 않으며, 실행 화면의 **Summary**에 이번 주 TOP 10이 표시되고 **Artifacts**에서 HTML 본문을 내려받을 수 있습니다.
-3. 결과가 괜찮으면 `dry_run`을 끄고 다시 실행해 실제로 메일이 오는지 확인합니다. 받은편지함에 없으면 스팸함도 확인하세요.
+이후로는 매일 자동으로 옵니다.
 
-### 6단계. 자동 실행 확인
+## 실행 시각
 
-- 워크플로 파일이 **기본 브랜치**(`main`)에 있으면 다음 수요일 03:00(KST)부터 자동으로 실행됩니다.
-- 실행 기록은 **Actions** 탭에서, 주간 리포트 아카이브는 저장소의 `reports/` 폴더에서 볼 수 있습니다.
+GitHub의 예약 실행은 정해 둔 시각보다 몇 시간씩 늦게 시작되거나 건너뛰는 일이 잦습니다. 그래서 하루 한 번만 예약하지 않고 매시간 깨어나 보낼 차례인지 확인합니다.
 
-## 스케줄 설정
+- 자정부터 오전 3시 사이에 깨어나면 3시까지 기다렸다가 시작합니다.
+- 오전 3시가 지나 깨어났고 오늘 리포트가 없으면 바로 시작합니다.
+- 오늘 리포트가 이미 있으면 아무것도 하지 않습니다.
 
-`.github/workflows/weekly-trends.yml`의 스케줄 부분입니다.
+GitHub이 밤사이 한 번도 깨우지 않은 날은 메일이 아침이나 낮에 올 수 있습니다.
 
-```yaml
-on:
-  schedule:
-    # 분 시 일 월 요일 → 매주 수요일(3) 03:00  (바꾸면 scripts/weekly_trends.py 의 SCHEDULE_LABEL 도 함께 수정)
-    - cron: '0 3 * * 3'
-      timezone: 'Asia/Seoul'   # 한국 표준시(KST) 기준. 생략하면 UTC로 해석됩니다.
-  workflow_dispatch:           # Actions 탭의 'Run workflow' 버튼으로 수동 실행(테스트용)
-```
+## 바로 실행하기
 
-| 필드 | 값 | 의미 |
-| --- | --- | --- |
-| 분 | `0` | 정각 |
-| 시 | `3` | 오전 3시 |
-| 일 | `*` | 매일 |
-| 월 | `*` | 매월 |
-| 요일 | `3` | 수요일 (0 = 일요일) |
-| `timezone` | `Asia/Seoul` | 위 시각을 한국 표준시(UTC+9)로 해석 |
+방법은 두 가지입니다.
 
-알아 둘 점:
+- **Actions** 탭에서 **Run workflow**를 누릅니다.
+- `data/run-now.txt`의 내용을 고쳐 커밋합니다. `발송`이라고 적으면 오늘 메일을 바로 보내고(이미 보냈어도 다시 보냅니다), `시험`이라고 적으면 메일 없이 `reports/test.md`만 만듭니다. 같은 낱말로 다시 실행하려면 뒤에 숫자를 붙여 내용을 바꾸면 됩니다(예: `발송 2`).
 
-- `timezone` 키는 2026년 3월 GitHub Actions에 추가된 기능입니다. 지원하지 않는 환경(구버전 GitHub Enterprise Server 등)에서는 `timezone` 줄을 지우고 UTC로 환산한 `cron: '0 18 * * 2'`(화요일 18:00 UTC = 수요일 03:00 KST)를 쓰세요.
-- GitHub Actions 스케줄은 매시 정각처럼 실행이 몰리는 시간대에 수 분에서 수십 분 늦게 시작될 수 있고, 부하가 매우 크면 드물게 건너뛰기도 합니다. 정시성이 더 중요하다면 `'5 3 * * 3'`처럼 몇 분 늦춰 두는 편이 안전합니다.
-- 공개 저장소는 60일 동안 활동이 없으면 스케줄이 자동으로 꺼집니다. 이 워크플로는 매주 리포트를 커밋해 활동을 이어 가지만, 꺼졌다면 Actions 탭에서 **Enable workflow**를 누르면 됩니다.
-- 스케줄 실행은 항상 기본 브랜치의 최신 커밋을 기준으로 합니다.
+## 고르는 기준
 
-## 이메일 내용
-
-- **제목:** `[GitHub 주간 트렌드] 2026-12-02 신규 인기 프로그램 TOP 10`
-- **본문:** HTML(메일 앱에 보이는 카드형 본문)과 텍스트(마크다운) 두 형식을 함께 보냅니다.
-- **항목:** 순위 · 프로그램 이름 · 메타 정보(스타, 포크, 언어, 생성일, 토픽) · 30~50단어 소개 · 공식 링크(+ 홈페이지)
-
-실제 데이터(2026-11-18 ~ 2026-11-25)로 만든 미리보기: [마크다운](docs/sample/2026-11-25.md) · [HTML](docs/sample/2026-11-25.html)
-
-항목 예시 (템플릿 소개문, 43단어):
-
-> **4. xnulinux**
->
-> `AFK-surf/xnulinux` · ★ 3,590 · 포크 168 · Objective-C++ · 2026-11-20 생성
->
-> Objective-C++ 기반 오픈소스 프로젝트로, 11월 20일 GitHub에 공개되었습니다. 저장소 설명은 "XNU as a loadable kernel module inside Linux (macOS personality for arm64 Linux)"입니다. README에서는 "Run macOS userspace on Linux by loading the macOS kernel into it"라고 소개합니다. 현재까지 스타 3,590개와 포크 168개를 기록했습니다.
->
-> - 공식 링크: <https://github.com/AFK-surf/xnulinux>
-
-## 선정 기준과 품질 장치
-
-| 단계 | 규칙 |
+| 항목 | 규칙 |
 | --- | --- |
-| 기간 | 실행 시점 기준 직전 7일(168시간) 안에 생성된 공개 저장소 |
-| 정렬 | GitHub 스타 수 내림차순 |
-| 제외 | 포크, 보관(archived) 저장소, 코드 언어가 검출되지 않은 문서·목록 저장소, `awesome-*`·큐레이션 목록, 설명과 README 본문이 모두 없는 저장소 |
-| 다양성 | 같은 소유자(계정·조직)의 저장소는 최대 2개 (`MAX_PER_OWNER`) |
-| 검증 | 정확히 10개, 이름·30~50단어 소개·`https://github.com/…` 링크 존재, 중복 없음. 하나라도 어긋나면 발송하지 않음 |
+| 기간 | 실행 시점부터 거꾸로 7일 안에 만들어진 공개 저장소 |
+| 순서 | GitHub 별 수가 많은 순 |
+| 제외 | 포크, 보관된 저장소, 코드가 없는 문서·목록 저장소(`awesome-*` 등), 설명과 README를 합쳐 200자가 안 되는 저장소 |
+| 반복 방지 | 최근 14일 안에 소개한 저장소는 빼고, 그 자리는 다음 순위가 채웁니다 |
+| 같은 사람 | 한 계정의 저장소는 하루 최대 2개 |
 
-- **단어 수 기준:** 띄어쓰기로 구분된 어절을 1단어로 셉니다. 기호만 있는 토큰(—, ★ 등)은 세지 않고, 띄어쓰기가 없는 한자·가나는 2글자를 1단어로 셉니다.
-- **안전 문구:** 스타 수는 조작될 수 있고 급상승 저장소가 악성코드 유포에 쓰이기도 하므로, 메일 하단에 "안전성을 보증하지 않으니 내려받기 전에 출처를 확인하라"는 안내가 들어갑니다.
+별 수는 부풀려질 수 있고, 갑자기 뜬 저장소가 악성 프로그램인 경우도 있습니다. 자동으로 고른 목록이라 안전한지까지는 확인하지 못하므로 메일 아래에 주의 문구를 넣습니다.
 
-## 소개문 생성 방식
+## 설명을 쓰는 방식
 
-| 방식 | 사용 조건 | 특징 |
-| --- | --- | --- |
-| 템플릿 (기본) | 항상 사용 가능 | 언어·공개일·저장소 설명·README 첫 문단·스타/포크 수로 30~50단어 문단을 구성합니다. 외부 API와 비용이 없고, 원문 설명은 영어 그대로 인용됩니다. |
-| Claude 요약 (선택) | `ANTHROPIC_API_KEY` Secret 등록 | Claude(`claude-opus-5-5`)가 README를 읽고 무엇을 하는 프로그램인지, 어떤 특징이 있는지, 누구에게 유용한지를 한국어 2~3문장으로 요약합니다. |
-
-Claude 요약의 세부 동작:
-
-- 결과가 30~50단어를 벗어나면 한 번 더 요청하고, 그래도 맞지 않거나 API 오류·거절이 나면 해당 항목만 템플릿으로 대체합니다. 키가 잘못되었으면 그 주는 모두 템플릿으로 보냅니다(메일은 정상 발송).
-- 요청에 서버 측 대체 모델 옵션(`fallbacks: "default"`)을 켜 두어, 안전 분류기가 요청을 거절하면 다른 모델이 이어서 답합니다.
-- README는 분석할 데이터로만 다루도록 지시하고, 출력에서 URL을 제거합니다(README 속 프롬프트 주입 대비).
-- README는 최대 2만 자까지만 전달합니다(넘으면 로그에 기록). 주 10~20회 호출이며, Claude Opus 5.5 요금(100만 토큰당 입력 $4 / 출력 $20) 기준으로 주당 0.5달러 안팎으로 추정됩니다. 모델과 추론 강도는 `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT`로 바꿀 수 있습니다.
+- **재료:** 저장소의 짧은 설명과 README(최대 2만 자)만 AI에게 줍니다. 이름, 링크, 별 수, 날짜는 AI를 거치지 않고 GitHub 자료를 그대로 씁니다.
+- **점검:** 분량, 말투, 설명과 예제와 이유가 모두 있는지, 원문에 없는 숫자를 쓰지 않았는지 코드로 확인합니다. 그다음 AI에게 원문과 다른 문장이 있는지 한 번 더 찾게 합니다. 문제가 있으면 고쳐 쓰게 하고, 네 번 안에 통과하지 못한 프로그램은 빼고 다음 순위를 넣습니다. 해킹이나 불법 복제처럼 남에게 피해를 주는 용도라고 AI가 판단한 것도 싣지 않습니다.
+- **모델:** `gemini-helium`부터 차례로 다섯 모델을 준비해 두었습니다. 무료 한도가 끝났거나 서버가 붐비면 다음 모델이 이어서 씁니다.
+- **AI가 막힌 날:** 낮 12시 전이면 메일을 미루고 다음에 깨어났을 때 이어서 씁니다. 12시가 지나면 쓰지 못한 프로그램에는 원문 소개를 싣고, 메일 위쪽에 이유를 적어 보냅니다.
+- **예제와 인기 이유:** 예제에 나오는 사람과 상황은 이해를 돕기 위해 지어낸 것이고, 인기 이유는 추측입니다. 점검을 거쳐도 AI가 잘못 쓴 내용이 남을 수 있으니 중요한 내용은 공식 링크에서 확인하세요.
+- **Claude를 쓸 때:** `ANTHROPIC_API_KEY`를 등록하면 `claude-opus-5-5`가 씁니다. 메일 한 통에 1달러 안팎, 매일 보내면 한 달에 30달러 정도로 추정합니다.
 
 ## 환경 변수
 
-| 변수 | 기본값 | 설명 |
+| 이름 | 기본값 | 설명 |
 | --- | --- | --- |
-| `MAIL_FROM` | 없음 | 보내는 Gmail 주소 (필수) |
-| `MAIL_TO` | 없음 | 받는 주소, 쉼표로 여러 개 지정 가능 (필수) |
-| `SMTP_PASSWORD` | 없음 | Gmail 앱 비밀번호 (필수). Actions에서는 `GMAIL_APP_PASSWORD` Secret과 연결됨 |
-| `SMTP_HOST` | `smtp.gmail.com` | 다른 SMTP 서버를 쓸 때 변경 |
-| `SMTP_PORT` | `465` | 465는 SSL, 그 밖의 포트(예: 587)는 STARTTLS |
-| `SMTP_USERNAME` | `MAIL_FROM` 값 | SMTP 로그인 아이디가 발신 주소와 다를 때 지정 |
-| `GITHUB_TOKEN` | Actions 자동 제공 | GitHub API 인증 (로컬에서는 선택) |
-| `ANTHROPIC_API_KEY` | 없음 | 설정하면 Claude 요약 사용 |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude 모델 |
-| `ANTHROPIC_EFFORT` | `medium` | 추론 강도 (`low`, `medium`, `high`, `xhigh`, `max`) |
-| `MAX_PER_OWNER` | `2` | 같은 소유자 저장소 최대 개수 (`0`이면 제한 없음) |
-| `REQUIRE_LANGUAGE` | `true` | 코드 언어가 검출된 저장소만 포함 |
-| `EXCLUDE_KEYWORDS` | 없음 | 이름·설명에 포함되면 제외할 단어, 쉼표로 구분 (예: `gta,proxy`) |
-| `DRY_RUN` | `false` | `true`면 메일을 보내지 않고 리포트만 생성 |
+| `MAIL_FROM`, `MAIL_TO` | 없음 | 보내는 주소와 받는 주소(필수) |
+| `SMTP_PASSWORD` | 없음 | Gmail 앱 비밀번호(필수). Actions에서는 `GMAIL_APP_PASSWORD` Secret이 들어갑니다 |
+| `SMTP_HOST`, `SMTP_PORT` | `smtp.gmail.com`, `465` | 다른 메일 서버를 쓸 때 바꿉니다. 465가 아니면 STARTTLS로 연결합니다 |
+| `SMTP_USERNAME` | `MAIL_FROM` 값 | 로그인 아이디가 보내는 주소와 다를 때 |
+| `GEMINI_API_KEY` | 없음 | 쉬운 설명을 쓰는 AI |
+| `ANTHROPIC_API_KEY` | 없음 | 있으면 Gemini 대신 Claude 사용 |
+| `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | `claude-opus-5-5`, `medium` | Claude 모델과 추론 강도 |
+| `GITHUB_TOKEN` | Actions가 자동 제공 | GitHub API 한도를 늘립니다. 내 PC에서는 없어도 됩니다 |
+| `MAX_PER_OWNER` | `2` | 한 계정의 저장소 최대 개수(`0`이면 제한 없음) |
+| `REQUIRE_LANGUAGE` | `true` | 코드가 있는 저장소만 고르기 |
+| `EXCLUDE_KEYWORDS` | 없음 | 이름이나 설명에 들어 있으면 뺄 낱말, 쉼표로 구분(예: `proxy,vpn`) |
 | `REPORT_DIR` | `reports` | 리포트 저장 폴더 |
 
-Actions에서 값을 바꾸려면 워크플로의 발송 단계 `env:` 블록에 추가합니다.
+Actions에서 값을 바꾸려면 `weekly-trends.yml`의 `프로그램 10개를 고르고 쉬운 설명 쓰기` 단계에 있는 `env:`에 추가합니다.
 
-```yaml
-      - name: Collect weekly top 10 and send email
-        env:
-          # ...기존 값은 그대로 두고 아래처럼 추가...
-          EXCLUDE_KEYWORDS: 'gta,proxy'
-          MAX_PER_OWNER: '1'
-```
+## 내 PC에서 실행하기
 
-## 로컬 실행과 외부 스케줄러 (선택)
-
-GitHub Actions 대신 PC나 서버에서 직접 실행할 수도 있습니다. Python 3.10 이상이 필요합니다.
+Python 3.11 이상이 필요합니다. 추가 패키지는 Claude를 쓸 때만 설치합니다.
 
 ```powershell
-cd github-weekly-trends
-copy .env.example .env                       # 메모장으로 열어 MAIL_FROM, MAIL_TO, SMTP_PASSWORD 입력
+copy .env.example .env                       # 메모장으로 열어 값을 채웁니다
 python -m unittest discover -s tests         # 단위 테스트
-python scripts/weekly_trends.py --dry-run    # 메일 없이 reports/ 에 결과만 생성
-python scripts/weekly_trends.py              # 실제 발송
+python scripts/weekly_trends.py --dry-run    # 메일 없이 reports/test.md 만들기
+python scripts/weekly_trends.py              # 만들어서 바로 보내기
 ```
-
-Claude 요약을 쓰려면 먼저 `pip install -r requirements.txt`를 실행합니다.
-
-**Windows 작업 스케줄러** — 매주 수요일 03:00에 실행:
-
-```powershell
-$dir = "C:\경로\github-weekly-trends"
-$action = New-ScheduledTaskAction -Execute (Get-Command python).Source -Argument "scripts\weekly_trends.py" -WorkingDirectory $dir
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Wednesday -At 3am
-$settings = New-ScheduledTaskSettingsSet -WakeToRun -StartWhenAvailable
-Register-ScheduledTask -TaskName "GitHubWeeklyTrends" -Action $action -Trigger $trigger -Settings $settings
-```
-
-PC가 켜져 있거나 절전 상태여야 하며(절전이면 깨워서 실행), 기본 설정에서는 사용자가 로그인되어 있어야 합니다. 로그아웃 상태에서도 돌리려면 작업 스케줄러에서 "사용자의 로그온 여부에 관계없이 실행"을 선택하세요.
-
-**Linux 서버 cron** — `crontab -e`에 추가:
-
-```bash
-CRON_TZ=Asia/Seoul
-0 3 * * 3 cd /path/to/github-weekly-trends && /usr/bin/python3 scripts/weekly_trends.py >> weekly.log 2>&1
-```
-
-`CRON_TZ`는 대부분의 Linux(cronie)에서 지원합니다. 지원하지 않는 cron이고 서버 시간대가 UTC라면 `0 18 * * 2`를 사용하세요.
 
 ## 문제 해결
 
 | 증상 | 확인할 것 |
 | --- | --- |
-| `Gmail 로그인에 실패했습니다` | 발신 계정의 2단계 인증이 켜져 있는지, `GMAIL_APP_PASSWORD`가 일반 비밀번호가 아닌 앱 비밀번호인지 |
-| `메일 발송에 필요한 설정이 없습니다` | Secret 이름 오타 (`MAIL_FROM`, `MAIL_TO`, `GMAIL_APP_PASSWORD`) |
-| `선정된 프로그램이 N개입니다` | `EXCLUDE_KEYWORDS`, `MAX_PER_OWNER`를 너무 엄격하게 설정하지 않았는지 |
-| 메일이 오지 않음 | 받은편지함의 스팸·프로모션 폴더, 회사 메일 서버의 외부 메일 차단 정책 |
-| 수요일 3시가 지났는데 실행 기록이 없음 | 워크플로 파일이 기본 브랜치에 있는지, 워크플로가 비활성화되지 않았는지, 스케줄 지연(수십 분) 여부 |
-| `Commit report to repository` 단계 경고 | 기본 브랜치 보호 규칙이 봇의 푸시를 막고 있는지 확인. 메일 발송에는 영향 없음 |
-| Claude 요약 대신 템플릿이 쓰임 | 실행 로그의 경고 메시지 (API 키 오류, 사용량 한도 등) |
+| 메일에 쉬운 설명 대신 원문 소개가 있음 | 메일 위쪽 노란 상자에 적힌 이유. `GEMINI_API_KEY`가 없거나 틀렸으면 다시 등록합니다 |
+| `Gmail 로그인에 실패했습니다` | 보내는 계정의 2단계 인증, `GMAIL_APP_PASSWORD`가 앱 비밀번호인지 |
+| `메일 발송에 필요한 설정이 없습니다` | Secret 이름의 오타 |
+| `고른 저장소가 N개입니다` | `EXCLUDE_KEYWORDS`, `MAX_PER_OWNER`가 너무 엄격하지 않은지 |
+| 리포트는 저장됐는데 메일이 안 옴 | 스팸함. Actions에서 `메일 발송` 단계가 실패했으면 **Run workflow**로 다시 보냅니다 |
+| 며칠째 실행 기록이 없음 | Actions 탭에 **Enable workflow** 단추가 보이면 누릅니다. 공개 저장소는 60일 동안 활동이 없으면 예약이 꺼집니다 |
 
 ## 바꾸고 싶을 때
 
-- **발송 시각:** 워크플로의 `cron` 값과 `scripts/weekly_trends.py`의 `SCHEDULE_LABEL`(메일 하단 안내 문구)을 함께 수정합니다. 예: 매주 수요일 오전 9시 → `'0 9 * * 3'`, `"매주 수요일 오전 9시(KST)"`
-- **받는 사람:** `MAIL_TO` Secret을 수정합니다. 여러 명이면 쉼표로 구분합니다.
-- **개수·기간·소개문 길이:** `scripts/weekly_trends.py` 맨 위의 `TOP_N`, `WINDOW_DAYS`, `MIN_WORDS`, `MAX_WORDS`를 바꿉니다. 현재 값(10개, 7일, 30~50단어)은 요구사항에 맞춘 것이며, 바꾸면 `tests/`의 테스트도 함께 수정해야 합니다.
+- **보내는 시각:** `weekly-trends.yml`의 `START`와 `scripts/digest.py`의 `SCHEDULE_LABEL`(메일 아래쪽 안내 문구)을 함께 바꿉니다. 한국 시간 기준입니다.
+- **다시 소개하지 않는 기간:** `scripts/digest.py`의 `REPEAT_DAYS`.
+- **설명의 말투와 분량:** `prompts/write.md`(AI에게 주는 부탁글)와 `prompts/sample.json`(본보기 답). 점검 규칙은 `scripts/explain.py`의 `problems_in`에 있습니다.
