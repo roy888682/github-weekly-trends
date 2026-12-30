@@ -1,0 +1,46 @@
+# 임시 확인용: 쉬운 설명을 쓰는 AI의 열쇠가 등록되어 있는지, 어떤 모델이 답하는지만 봅니다. 확인이 끝나면 지웁니다.
+name: Check AI key (temporary)
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/check-key.yml]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check key and models
+        env:
+          KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, time, urllib.error, urllib.request
+          key = os.environ["KEY"]
+          if not key:
+              print("::warning::GEMINI_API_KEY 없음")
+              raise SystemExit
+          schema = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}
+          body = json.dumps({
+              "contents": [{"role": "user", "parts": [{"text": "별이 반짝이는 까닭을 초등학생에게 세 문장으로 설명해 줘."}]}],
+              "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
+                                   "thinkingConfig": {"thinkingLevel": "low"}}}).encode()
+          for model in ("gemini-helium", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+              url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+              started = time.time()
+              try:
+                  request = urllib.request.Request(url, body, {"x-goog-api-key": key, "Content-Type": "application/json"})
+                  with urllib.request.urlopen(request, timeout=90) as response:
+                      parts = json.load(response)["candidates"][0]["content"]["parts"]
+                  result = "OK " + "".join(p.get("text", "") for p in parts if not p.get("thought"))[:150]
+              except urllib.error.HTTPError as exc:
+                  detail = re.sub(r"\d{8,}", "…", " ".join(exc.read().decode("utf-8", "replace").split()))
+                  result = f"HTTP {exc.code} {detail[:200]}"
+              except Exception as exc:
+                  result = type(exc).__name__
+              print(f"::notice::{model} {time.time() - started:.0f}s {result}")
+              time.sleep(3)
+          EOF
